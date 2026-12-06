@@ -1,0 +1,9 @@
+[Unit]
+Description=Hello app
+After=network.target
+
+[Service]
+ExecStart=/usr/local/bin/main
+
+[Install]
+WantedBy=multi-user.target
