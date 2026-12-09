@@ -1,32 +1,66 @@
+
 pipeline {
     agent any
 
-    tools {
-       go "1.27.3"
+    environment {
+        DOCKERHUB_USER = 'puttisan'
     }
 
     stages {
-        stage('Build') {
+        stage('Build and Push Docker Image') {
             steps {
-                dir('app') {
-                  sh "go build main.go"
+                withCredentials([
+                    usernamePassword(
+                        credentialsId: 'dockerhub',
+                        usernameVariable: 'HUB_USER',
+                        passwordVariable: 'HUB_TOKEN'
+                    )
+                ]) {
+                    sh '''
+                        set -e
+
+                        IMAGE="docker.io/${DOCKERHUB_USER}/cs406-app:${BUILD_NUMBER}"
+
+                        docker build -t "$IMAGE" app
+
+                        set +x
+                        printf '%s' "$HUB_TOKEN" | docker login \
+                            --username "$HUB_USER" \
+                            --password-stdin
+
+                        docker push "$IMAGE"
+
+                        docker logout
+                    '''
                 }
             }
         }
-        stage('Deploy') {
+
+        stage('Deploy to Docker VM') {
             steps {
-                withCredentials([sshUserPrivateKey(credentialsId: 'target-ssh',
-                                 keyFileVariable: 'SSH_KEY', usernameVariable: 'SSH_USER')]) {
+                withCredentials([
+                    sshUserPrivateKey(
+                        credentialsId: 'target-ssh',
+                        keyFileVariable: 'SSH_KEY',
+                        usernameVariable: 'SSH_USER'
+                    )
+                ]) {
                     sh '''
-                      OPTS="-o BatchMode=yes -o StrictHostKeyChecking=yes -o IdentitiesOnly=yes -i $SSH_KEY"
-                      scp $OPTS app/main deploy/main.service $SSH_USER@target:/tmp/
-                      ssh $OPTS $SSH_USER@target '
-                        sudo install -m 755 /tmp/main /usr/local/bin/main
-                        sudo install -m 644 /tmp/main.service /etc/systemd/system/main.service
-                        sudo systemctl daemon-reload
-                        sudo systemctl enable main
-                        sudo systemctl restart main
-                      '
+                        set -e
+
+                        IMAGE="docker.io/${DOCKERHUB_USER}/cs406-app:${BUILD_NUMBER}"
+
+                        SSH_OPTS="-o BatchMode=yes -o StrictHostKeyChecking=yes -o IdentitiesOnly=yes -i $SSH_KEY"
+
+                        ssh $SSH_OPTS "$SSH_USER@docker" "
+                            docker pull $IMAGE &&
+                            (docker rm -f cs406-app || true) &&
+                            docker run -d \
+                                --name cs406-app \
+                                --restart unless-stopped \
+                                -p 4444:4444 \
+                                $IMAGE
+                        "
                     '''
                 }
             }
