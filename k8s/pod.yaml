@@ -1,0 +1,14 @@
+apiVersion: v1
+kind: Pod
+metadata:
+  name: myapp
+  labels:
+    app: myapp
+spec:
+  containers:
+    - name: myapp
+      # The pipeline replaces IMAGE_PLACEHOLDER with the ttl.sh image it just pushed
+      image: IMAGE_PLACEHOLDER
+      imagePullPolicy: Always
+      ports:
+        - containerPort: 4444
